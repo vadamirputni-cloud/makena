@@ -1,0 +1,580 @@
+<!--
+Single-file Student Portal (HTML + CSS + JS)
+Features:
+- Login screen (accepts any credentials for demo) and stores username in localStorage
+- Responsive sidebar navigation that does NOT cover content (collapsible on small screens)
+- Dashboard with profile (upload avatar image, save to localStorage)
+- Finance section: fees balance auto-updates; simulated payments reduce balance and log transactions
+- Assignments: upload PDF files (saved in-memory per-session) and view them in the PDF viewer
+- Quizzes: simple MCQ with instant feedback
+- Documents/PDFs area: preview uploaded PDFs
+- Logout
+
+How to use:
+1. Open this file in any modern browser (Chrome/Edge/Firefox). No backend required.
+2. Login with any username/password (demo only). The app saves your name and avatar to localStorage.
+3. Use the Finance panel to test payments — the balance updates automatically and the list logs transactions.
+4. Upload assignments (PDFs) and view them in the viewer.
+
+Note: Files uploaded are kept in this browser session (or stored as Base64 in localStorage for avatar only). PDF files for assignments are not persisted across full page reloads except if you extend the code to persist them.
+-->
+
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>University of Embu - Student Portal (Demo)</title>
+  <style>
+    :root{
+      --nav-width: 260px;
+      --accent: #0B3D91; /* deep navy */
+      --accent-2: #F5B041; /* gold */
+      --bg: #F7F9FB;
+      --card: #FFFFFF;
+      --muted: #666;
+      --success: #2E8B57;
+      --danger: #D9534F;
+      --glass: rgba(255,255,255,0.6);
+      font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial;
+    }
+    html,body{height:100%;margin:0;background:var(--bg);}
+    /* layout */
+    .app{display:flex;min-height:100vh;}
+    nav.sidebar{width:var(--nav-width);background:linear-gradient(180deg,var(--card),#f1f6ff);box-shadow:2px 0 8px rgba(11,61,145,0.06);padding:24px;box-sizing:border-box}
+    .brand{display:flex;align-items:center;gap:12px;margin-bottom:18px}
+    .brand .logo{width:44px;height:44px;border-radius:8px;background:var(--accent);display:flex;align-items:center;justify-content:center;color:white;font-weight:700}
+    .brand h1{font-size:16px;margin:0;color:var(--accent)}
+
+    nav .nav-list{display:flex;flex-direction:column;gap:8px}
+    .nav-item{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:10px;color:var(--accent);cursor:pointer}
+    .nav-item:hover{background:rgba(11,61,145,0.06)}
+    .nav-item.active{background:var(--accent);color:white}
+
+    main.content{flex:1;padding:28px;box-sizing:border-box}
+    .topbar{display:flex;justify-content:space-between;align-items:center;margin-bottom:18px}
+    .search{display:flex;align-items:center;gap:8px}
+
+    /* cards */
+    .card{background:var(--card);border-radius:12px;padding:18px;box-shadow:0 6px 18px rgba(11,61,145,0.04)}
+    .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+    .col-2{grid-column:span 2}
+
+    h2{margin:0 0 8px 0;color:var(--accent)}
+    p.muted{color:var(--muted);margin-top:6px}
+
+    /* profile */
+    .profile{display:flex;gap:16px;align-items:center}
+    .avatar{width:84px;height:84px;border-radius:12px;background:#eee;display:flex;align-items:center;justify-content:center;font-weight:700;color:#999;overflow:hidden}
+    .avatar img{width:100%;height:100%;object-fit:cover}
+    .btn{background:var(--accent);color:white;padding:8px 12px;border-radius:8px;border:0;cursor:pointer}
+    .btn.secondary{background:transparent;color:var(--accent);border:1px solid rgba(11,61,145,0.08)}
+
+    /* finance */
+    .balance{font-size:28px;font-weight:700}
+    .transactions{max-height:160px;overflow:auto;margin-top:10px}
+    .tx{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px dashed #eee}
+
+    /* assignments */
+    .assign-list{display:flex;flex-direction:column;gap:8px}
+    .assn{display:flex;justify-content:space-between;align-items:center;padding:10px;border-radius:8px;border:1px solid #f0f2f6}
+
+    /* quiz */
+    .quiz .option{padding:10px;border-radius:8px;border:1px solid #eef3ff;margin-top:8px;cursor:pointer}
+    .quiz .option.correct{background:rgba(46,139,87,0.12);border-color:rgba(46,139,87,0.25)}
+    .quiz .option.wrong{background:rgba(217,83,79,0.08);border-color:rgba(217,83,79,0.18)}
+
+    /* responsive */
+    @media(max-width:900px){
+      nav.sidebar{position:fixed;left:-320px;top:0;height:100%;z-index:40;transition:0.28s ease;}
+      nav.sidebar.open{left:0}
+      .app{flex-direction:column}
+      main.content{padding:16px}
+      .grid{grid-template-columns:1fr}
+    }
+
+    /* login overlay */
+    .overlay{position:fixed;inset:0;background:linear-gradient(180deg,rgba(3,10,23,0.6),rgba(3,10,23,0.6));display:flex;align-items:center;justify-content:center;z-index:60}
+    .login-card{width:420px;background:white;border-radius:12px;padding:24px;box-shadow:0 18px 60px rgba(2,6,23,0.5)}
+    .login-card h3{margin-top:0}
+    .field{margin-bottom:12px}
+    input[type=text],input[type=password]{width:100%;padding:10px;border-radius:8px;border:1px solid #e7eefc}
+
+    /* small helpers */
+    .muted-sm{color:#8893a6;font-size:13px}
+    .actions{display:flex;gap:10px}
+
+    /* footer */
+    footer{margin-top:24px;color:#9aa6c0;font-size:13px}
+
+  </style>
+</head>
+<body>
+
+<div class="app">
+  <nav class="sidebar" id="sidebar">
+    <div class="brand">
+      <div class="logo">UE</div>
+      <div>
+        <h1>University of Embu</h1>
+        <div class="muted-sm">Student Portal </div>
+      </div>
+    </div>
+
+    <div class="nav-list" id="navList">
+      <div class="nav-item active" data-view="dashboard">Dashboard</div>
+      <div class="nav-item" data-view="finance">Finance</div>
+      <div class="nav-item" data-view="assignments">Assignments</div>
+      <div class="nav-item" data-view="quizzes">Quizzes</div>
+      <div class="nav-item" data-view="documents">Documents</div>
+      <div style="height:14px"></div>
+      <div class="nav-item" id="logoutBtn">Logout</div>
+    </div>
+
+    <div style="flex:1"></div>
+    <div style="font-size:13px;color:var(--muted);margin-top:12px">Designed for learning projects. No backend.</div>
+  </nav>
+
+  <main class="content">
+    <div class="topbar">
+      <div style="display:flex;align-items:center;gap:12px">
+        <button class="btn secondary" id="toggleNav">☰ Menu</button>
+        <div class="search muted-sm">Welcome, <strong id="greetName">Edna Makena Kirui</strong></div>
+      </div>
+      <div class="actions">
+        <button class="btn" id="uploadAvatarBtn">Upload Avatar</button>
+        <button class="btn" id="openProfile">Profile</button>
+      </div>
+    </div>
+
+    <!-- Views -->
+    <section id="dashboard" class="view">
+      <div class="grid">
+        <div class="card"> 
+          <div class="profile">
+            <div class="avatar" id="avatarPreview">S</div>
+            <div>
+              <h2 id="studentName">Student Name</h2>
+              <p class="muted">Class: JSS 3 &nbsp; • &nbsp; Adm No: E221/25276/2022</p>
+              <div style="margin-top:10px">
+                <button class="btn" id="editProfileBtn">Edit Profile</button>
+                <button class="btn secondary" id="downloadProfile">Download Profile</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Quick Stats</h2>
+          <div style="display:flex;gap:12px;margin-top:12px">
+            <div style="flex:1;background:linear-gradient(180deg,#fff,#f6fbff);padding:12px;border-radius:10px">
+              <div class="muted-sm">Fees Balance</div>
+              <div class="balance" id="quickBalance">KES 0</div>
+            </div>
+            <div style="flex:1;background:linear-gradient(180deg,#fff,#fffef6);padding:12px;border-radius:10px">
+              <div class="muted-sm">Assignments</div>
+              <div style="font-weight:700;font-size:20px" id="quickAssign">0</div>
+            </div>
+            <div style="flex:1;background:linear-gradient(180deg,#fff,#fffef6);padding:12px;border-radius:10px">
+              <div class="muted-sm">Quizzes Completed</div>
+              <div style="font-weight:700;font-size:20px" id="quickQuiz">0</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card col-2">
+          <h2>Welcome to your portal</h2>
+          <p class="muted">This demo portal is built with plain HTML, CSS and JavaScript — no backend. Use the sidebar to navigate. Upload avatar and assignment PDFs, try the finance demo and quizzes.</p>
+          <hr style="border:none;border-top:1px solid #f1f4fb;margin:12px 0">
+          <div style="display:flex;gap:12px">
+            <div style="flex:1">
+              <h3 style="margin:0 0 6px 0">Latest Notice</h3>
+              <p class="muted">School will be closed on December 24 for the end-of-term holiday. Fees deadline: Jan 10.</p>
+            </div>
+            <div style="width:220px">
+              <div class="card" style="padding:10px">
+                <div class="muted-sm">Next event</div>
+                <div style="font-weight:700;margin-top:8px">Academic Assembly</div>
+                <div class="muted-sm">Dec 1, 2025</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="finance" class="view" style="display:none">
+      <div class="grid">
+        <div class="card col-2">
+          <h2>School Fees</h2>
+          <p class="muted">Track your balance and make demo payments (this is a simulated auto-update).</p>
+          <div style="display:flex;align-items:center;gap:14px;margin-top:12px">
+            <div>
+              <div class="muted-sm">Current Balance</div>
+              <div class="balance" id="balance">KES 183600</div>
+            </div>
+            <div>
+              <input type="number" id="payAmount" placeholder="Enter amount KES" style="padding:8px;border-radius:8px;border:1px solid #e7eefc">
+            </div>
+            <div>
+              <button class="btn" id="payBtn">Pay (simulate)</button>
+            </div>
+          </div>
+
+          <div class="transactions card" id="txList" style="margin-top:12px;padding:12px"></div>
+        </div>
+
+        <div class="card">
+          <h2>Payment History</h2>
+          <p class="muted">Recent transactions will appear here.</p>
+          <div id="miniTx" style="margin-top:12px"></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="assignments" class="view" style="display:none">
+      <div class="grid">
+        <div class="card col-2">
+          <h2>Assignments</h2>
+          <p class="muted">Upload assignment PDFs and view them in the viewer on the right.</p>
+          <div style="display:flex;gap:10px;margin-top:12px;align-items:center">
+            <input type="file" id="assnUpload" accept="application/pdf">
+            <button class="btn" id="uploadAssnBtn">Upload</button>
+          </div>
+          <div class="assign-list" id="assignList" style="margin-top:12px"></div>
+        </div>
+
+        <div class="card">
+          <h2>PDF Viewer</h2>
+          <div id="pdfViewer" style="height:420px;background:#fafcff;border-radius:8px;display:flex;align-items:center;justify-content:center;padding:12px">
+            <div class="muted-sm">No document loaded</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="quizzes" class="view" style="display:none">
+      <div class="card">
+        <h2>Quick Quiz — Inflation</h2>
+        <p class="muted">Test your understanding.</p>
+        <div class="quiz" style="margin-top:12px">
+          <div class="question"><strong>1.</strong> What is demand-pull inflation?</div>
+          <div class="option" data-correct="false">When costs of producing goods increase</div>
+          <div class="option" data-correct="true">When demand is greater than supply</div>
+          <div class="option" data-correct="false">When the central bank decreases money supply</div>
+
+          <div style="height:14px"></div>
+          <div class="question"><strong>2.</strong> Which policy reduces inflation?</div>
+          <div class="option" data-correct="true">Raising interest rates</div>
+          <div class="option" data-correct="false">Cutting taxes heavily</div>
+          <div class="option" data-correct="false">Printing more money</div>
+
+          <div style="height:12px"></div>
+          <div id="quizResult" class="muted-sm"></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="documents" class="view" style="display:none">
+      <div class="grid">
+        <div class="card col-2">
+          <h2>Documents</h2>
+          <p class="muted">Upload and preview important documents here.</p>
+          <input type="file" id="docUpload" accept="application/pdf">
+          <div style="margin-top:12px" id="docList"></div>
+        </div>
+        <div class="card">
+          <h2>Preview</h2>
+          <div id="docPreview" style="height:420px;display:flex;align-items:center;justify-content:center;background:#fff"></div>
+        </div>
+      </div>
+    </section>
+
+    <footer>Student Portal- Edna Makena Kirui </footer>
+  </main>
+</div>
+
+<!-- Login overlay (demo-only) -->
+<div class="overlay" id="loginOverlay" style="display:flex">
+  <div class="login-card">
+    <h3>Student Portal Login </h3>
+    <p class="muted-sm"></p>
+    <div class="field">
+      <label class="muted-sm">Username</label>
+      <input type="text" id="loginUser" placeholder="e.g. Clinton Ochieng Orwa">
+    </div>
+    <div class="field">
+      <label class="muted-sm">Password</label>
+      <input type="password" id="loginPass" placeholder="password">
+    </div>
+    <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:8px">
+      <button class="btn secondary" id="demoFill">Try Demo</button>
+      <button class="btn" id="loginBtn">Login</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ---------- Helper & State ---------- */
+const state = {
+  user: null,
+  balance: 20000, // KES default
+  transactions: [],
+  assignments: [],
+  documents: [],
+  quizzesCompleted: 0
+}
+
+// Load saved user (name + avatar) from localStorage
+function loadSaved(){
+  const u = localStorage.getItem('ue_user');
+  if(u){
+    try{ state.user = JSON.parse(u); }
+    catch(e){ state.user = {name: u}; }
+  }
+  const bal = localStorage.getItem('ue_balance');
+  if(bal) state.balance = Number(bal);
+  const tx = localStorage.getItem('ue_tx');
+  if(tx) state.transactions = JSON.parse(tx) || [];
+}
+loadSaved();
+
+/* ---------- DOM shortcuts ---------- */
+const views = document.querySelectorAll('.view');
+const navItems = document.querySelectorAll('.nav-item');
+const loginOverlay = document.getElementById('loginOverlay');
+const greetName = document.getElementById('greetName');
+const studentNameEl = document.getElementById('studentName');
+const avatarPreview = document.getElementById('avatarPreview');
+const balanceEl = document.getElementById('balance');
+const quickBalance = document.getElementById('quickBalance');
+const quickAssign = document.getElementById('quickAssign');
+const quickQuiz = document.getElementById('quickQuiz');
+const txList = document.getElementById('txList');
+const miniTx = document.getElementById('miniTx');
+const assignList = document.getElementById('assignList');
+const pdfViewer = document.getElementById('pdfViewer');
+const docList = document.getElementById('docList');
+const docPreview = document.getElementById('docPreview');
+
+/* ---------- Auth (demo) ---------- */
+document.getElementById('demoFill').addEventListener('click',()=>{
+  document.getElementById('loginUser').value = 'Edna Makena Kirui';
+  document.getElementById('loginPass').value = 'password123';
+});
+
+function showView(id){
+  views.forEach(v=> v.style.display = v.id===id ? '' : 'none');
+  navItems.forEach(n=> n.classList.toggle('active', n.dataset.view===id));
+}
+
+function login(user){
+  state.user = {name: user, avatar: null};
+  localStorage.setItem('ue_user', JSON.stringify(state.user));
+  loginOverlay.style.display = 'none';
+  renderAll();
+}
+
+document.getElementById('loginBtn').addEventListener('click',()=>{
+  const u = document.getElementById('loginUser').value || 'Student';
+  login(u);
+});
+
+// If user already saved, auto-login
+if(state.user){
+  loginOverlay.style.display = 'none';
+  renderAll();
+} else {
+  loginOverlay.style.display = '';
+}
+
+// Logout
+document.getElementById('logoutBtn').addEventListener('click',()=>{
+  localStorage.removeItem('ue_user');
+  // clear session data if you want
+  window.location.reload();
+});
+
+/* ---------- Navigation ---------- */
+navItems.forEach(item=>{
+  item.addEventListener('click',()=>{
+    const v = item.dataset.view;
+    if(v) showView(v);
+  });
+});
+
+// Toggle sidebar on small screens
+document.getElementById('toggleNav').addEventListener('click',()=>{
+  const sidebar = document.getElementById('sidebar');
+  sidebar.classList.toggle('open');
+});
+
+/* ---------- Profile & Avatar ---------- */
+function renderProfile(){
+  const name = (state.user && state.user.name) || 'Student';
+  greetName.textContent = name.split(' ')[0];
+  studentNameEl.textContent = name;
+  if(state.user && state.user.avatar){
+    avatarPreview.innerHTML = '';
+    const img = document.createElement('img'); img.src = state.user.avatar; avatarPreview.appendChild(img);
+  } else {
+    avatarPreview.textContent = (name[0]||'S').toUpperCase();
+  }
+}
+
+// upload avatar via hidden file dialog
+const uploadAvatarBtn = document.getElementById('uploadAvatarBtn');
+uploadAvatarBtn.addEventListener('click',()=>{
+  const inp = document.createElement('input'); inp.type='file'; inp.accept='image/*';
+  inp.addEventListener('change',(e)=>{
+    const f = e.target.files[0];
+    if(!f) return;
+    const reader = new FileReader();
+    reader.onload = ()=>{
+      state.user.avatar = reader.result; // base64
+      localStorage.setItem('ue_user', JSON.stringify(state.user));
+      renderProfile();
+    };
+    reader.readAsDataURL(f);
+  });
+  inp.click();
+});
+
+// Edit profile (simple prompt)
+document.getElementById('editProfileBtn').addEventListener('click',()=>{
+  const name = prompt('Enter your full name', state.user.name || 'Student');
+  if(name){ state.user.name = name; localStorage.setItem('ue_user', JSON.stringify(state.user)); renderProfile(); }
+});
+
+/* ---------- Finance ---------- */
+function renderFinance(){
+  balanceEl.textContent = `KES ${state.balance.toLocaleString()}`;
+  quickBalance.textContent = `KES ${state.balance.toLocaleString()}`;
+  // transactions list
+  txList.innerHTML = '';
+  (state.transactions.slice().reverse()).forEach(t=>{
+    const div = document.createElement('div'); div.className='tx';
+    div.innerHTML = `<div><strong>${t.type}</strong><div class='muted-sm'>${t.date}</div></div><div style='text-align:right'><strong>KES ${t.amount.toLocaleString()}</strong><div class='muted-sm'>${t.note||''}</div></div>`;
+    txList.appendChild(div);
+  });
+  // mini tx
+  miniTx.innerHTML = '';
+  state.transactions.slice(-4).reverse().forEach(t=>{
+    const d = document.createElement('div'); d.className='muted-sm'; d.textContent = `${t.date} — ${t.type} KES ${t.amount}`; miniTx.appendChild(d);
+  });
+  localStorage.setItem('ue_balance', String(state.balance));
+  localStorage.setItem('ue_tx', JSON.stringify(state.transactions));
+}
+
+document.getElementById('payBtn').addEventListener('click',()=>{
+  const v = Number(document.getElementById('payAmount').value)||0;
+  if(!v || v<=0){ alert('Enter a valid amount'); return; }
+  // simulate payment by reducing balance and adding transaction
+  state.balance = Math.max(0, state.balance - v);
+  state.transactions.push({type:'Payment', amount:v, date: new Date().toLocaleString(), note:'Demo payment'});
+  // small animation: flash green
+  const old = balanceEl.style.transform;
+  balanceEl.style.transform = 'scale(1.06)'; setTimeout(()=> balanceEl.style.transform = old,220);
+  renderFinance();
+});
+
+/* ---------- Assignments (upload PDF) ---------- */
+document.getElementById('uploadAssnBtn').addEventListener('click',()=>{
+  const f = document.getElementById('assnUpload').files[0];
+  if(!f){ alert('Choose a PDF file first'); return; }
+  const id = 'assn_'+Date.now();
+  const objURL = URL.createObjectURL(f);
+  state.assignments.push({id, name:f.name, url:objURL, date: new Date().toLocaleString()});
+  renderAssignments();
+});
+
+function renderAssignments(){
+  assignList.innerHTML = '';
+  state.assignments.slice().reverse().forEach(a=>{
+    const el = document.createElement('div'); el.className='assn';
+    el.innerHTML = `<div><strong>${a.name}</strong><div class='muted-sm'>${a.date}</div></div><div><button class='btn secondary' data-id='${a.id}'>View</button></div>`;
+    assignList.appendChild(el);
+  });
+  quickAssign.textContent = String(state.assignments.length);
+}
+
+// view assignment in pdf viewer
+assignList.addEventListener('click',(e)=>{
+  if(e.target.tagName.toLowerCase()==='button'){
+    const id = e.target.dataset.id; const a = state.assignments.find(x=>x.id===id);
+    if(a){ loadPDF(a.url, a.name); showView('assignments'); /* keep */ }
+  }
+});
+
+function loadPDF(url,name){
+  pdfViewer.innerHTML = '';
+  const obj = document.createElement('object'); obj.data = url; obj.type='application/pdf'; obj.width='100%'; obj.height='100%';
+  pdfViewer.appendChild(obj);
+}
+
+/* ---------- Documents ---------- */
+document.getElementById('docUpload').addEventListener('change',(e)=>{
+  const f = e.target.files[0]; if(!f) return;
+  const id = 'doc_'+Date.now(); const url = URL.createObjectURL(f);
+  state.documents.push({id,name:f.name,url,date:new Date().toLocaleString()}); renderDocuments();
+});
+
+function renderDocuments(){
+  docList.innerHTML = '';
+  state.documents.slice().reverse().forEach(d=>{
+    const div = document.createElement('div'); div.style.marginTop='8px';
+    div.innerHTML = `<div style='display:flex;justify-content:space-between;align-items:center;padding:8px;border-radius:8px;border:1px solid #eef3ff'><div><strong>${d.name}</strong><div class='muted-sm'>${d.date}</div></div><div><button class='btn secondary' data-id='${d.id}'>Preview</button></div></div>`;
+    docList.appendChild(div);
+  });
+}
+
+docList.addEventListener('click',(e)=>{
+  if(e.target.tagName.toLowerCase()==='button'){
+    const id = e.target.dataset.id; const d = state.documents.find(x=>x.id===id);
+    if(d){ docPreview.innerHTML = ''; const obj=document.createElement('object'); obj.data=d.url; obj.type='application/pdf'; obj.width='100%'; obj.height='100%'; docPreview.appendChild(obj); }
+  }
+});
+
+/* ---------- Quizzes ---------- */
+const options = document.querySelectorAll('.quiz .option');
+options.forEach(opt=>{
+  opt.addEventListener('click',()=>{
+    const correct = opt.dataset.correct==='true';
+    if(correct){ opt.classList.add('correct'); document.getElementById('quizResult').textContent = 'Correct!'; state.quizzesCompleted += 1; }
+    else{ opt.classList.add('wrong'); document.getElementById('quizResult').textContent = 'Wrong — try the next question.'; }
+    setTimeout(()=>{
+      options.forEach(o=> o.classList.remove('correct','wrong'));
+      document.getElementById('quizResult').textContent = '';
+      quickQuiz.textContent = String(state.quizzesCompleted);
+    },1200);
+  });
+});
+
+/* ---------- Render everything ---------- */
+function renderAll(){
+  renderProfile(); renderFinance(); renderAssignments(); renderDocuments();
+  // reflect saved name on greeting
+  if(state.user) greetName.textContent = (state.user.name||'Student').split(' ')[0];
+}
+
+// initial render
+renderAll();
+
+// small UX: allow clicking avatar to open file picker
+avatarPreview.addEventListener('click',()=> uploadAvatarBtn.click());
+
+// download profile
+document.getElementById('downloadProfile').addEventListener('click',()=>{
+  const data = `Name: ${state.user.name}\nFees Balance: KES ${state.balance}\nAssignments: ${state.assignments.length}`;
+  const blob = new Blob([data],{type:'text/plain'}); const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href=url; a.download='profile.txt'; document.body.appendChild(a); a.click(); a.remove();
+});
+
+// prevent accidental file dragging
+['dragenter','dragover','drop'].forEach(evt=>{
+  window.addEventListener(evt,e=>{ e.preventDefault(); e.stopPropagation(); });
+});
+
+</script>
+</body>
+</html>
